@@ -324,6 +324,81 @@ export function auditToolResponse(text) {
   return findings;
 }
 
+const GHA_USES_RE = /^\s*(?:-\s*)?uses:\s*['"]?([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)?)@([^\s'"]+)['"]?/gm;
+const FULL_SHA_RE = /^[a-f0-9]{40}$/i;
+const GHA_INJECTION_RE = /\$\{\{\s*github\.event\.(?:issue\.title|issue\.body|pull_request\.title|pull_request\.body|pull_request\.head\.ref|pull_request\.head\.label|comment\.body|review\.body|head_commit\.message|commits\[[^\]]+\]\.message)\s*\}\}/g;
+
+/**
+ * Audit a GitHub Actions workflow YAML string for supply-chain & pwn-request risks.
+ */
+export function auditGithubWorkflow(yamlText) {
+  const findings = [];
+  if (typeof yamlText !== "string" || !yamlText.trim()) return findings;
+
+  // GHA-SC-001: Unpinned third-party actions (not 40-hex commit SHA)
+  let m;
+  GHA_USES_RE.lastIndex = 0;
+  while ((m = GHA_USES_RE.exec(yamlText)) !== null) {
+    const [, action, ref] = m;
+    if (!FULL_SHA_RE.test(ref)) {
+      findings.push(
+        mkFinding(
+          "GHA-SC-001",
+          "HIGH",
+          `uses:${action}@${ref}`,
+          `Action '${action}@${ref}' uses a mutable tag/branch instead of an immutable 40-char commit SHA.`,
+          `Pin '${action}' to a full 40-character commit SHA (e.g. ${action}@<sha> # ${ref}).`
+        )
+      );
+    }
+  }
+
+  // GHA-SC-002: pull_request_target pwn-request vector
+  if (/\bpull_request_target\b/.test(yamlText) && /actions\/checkout/.test(yamlText)) {
+    findings.push(
+      mkFinding(
+        "GHA-SC-002",
+        "CRITICAL",
+        "on.pull_request_target",
+        "Workflow uses 'pull_request_target' with 'actions/checkout' — classic pwn-request vector if untrusted PR code is checked out.",
+        "Use 'pull_request' instead, or never check out/execute untrusted PR head code under pull_request_target."
+      )
+    );
+  }
+
+  // GHA-SC-003: Untrusted GitHub expression interpolation (script injection)
+  GHA_INJECTION_RE.lastIndex = 0;
+  const injMatches = yamlText.match(GHA_INJECTION_RE);
+  if (injMatches && injMatches.length > 0) {
+    for (const expr of new Set(injMatches)) {
+      findings.push(
+        mkFinding(
+          "GHA-SC-003",
+          "CRITICAL",
+          "run",
+          `Untrusted expression '${expr}' interpolated in workflow (command injection risk in run: blocks).`,
+          "Pass untrusted GitHub context values via an intermediate env: variable instead of inline ${{ ... }}."
+        )
+      );
+    }
+  }
+
+  // GHA-SC-004: Over-privileged permissions: write-all
+  if (/^\s*permissions:\s*write-all\b/m.test(yamlText)) {
+    findings.push(
+      mkFinding(
+        "GHA-SC-004",
+        "HIGH",
+        "permissions",
+        "Workflow grants 'permissions: write-all' to GITHUB_TOKEN.",
+        "Restrict to least privilege (e.g. 'permissions: { contents: read }')."
+      )
+    );
+  }
+
+  return findings;
+}
+
 const WEIGHTS = { CRITICAL: 35, HIGH: 20, MEDIUM: 10, LOW: 5 };
 
 export function computeScore(findings) {
