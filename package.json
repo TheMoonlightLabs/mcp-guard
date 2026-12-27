@@ -1,0 +1,29 @@
+{
+  "name": "mcp-guard",
+  "version": "1.0.0",
+  "description": "Zero-dependency security auditor for MCP configs, tool metadata, and runtime tool responses",
+  "type": "module",
+  "main": "./src/scanner.mjs",
+  "exports": {
+    ".": "./src/scanner.mjs"
+  },
+  "bin": {
+    "mcp-guard": "./bin/mcp-guard.mjs"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "security",
+    "prompt-injection",
+    "sarif",
+    "static-analysis",
+    "auditor"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "license": "MIT"
+}
