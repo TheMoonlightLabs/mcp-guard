@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import process from "node:process";
-import { auditMcpConfig, auditToolMetadata, auditToolResponse, computeScore, toSarif } from "../src/scanner.mjs";
+import { auditGithubWorkflow, auditMcpConfig, auditToolMetadata, auditToolResponse, computeScore, toSarif } from "../src/scanner.mjs";
 
 const SEV_RANK = { LOW: 1, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
 
 function usage() {
   console.error(
-    "Usage: mcp-guard <scan-config|scan-tools|scan-response> <file> [--format text|json|sarif] [--fail-on low|medium|high|critical]"
+    "Usage: mcp-guard <scan-config|scan-tools|scan-response|scan-workflow> <file> [--format text|json|sarif] [--fail-on low|medium|high|critical]"
   );
   process.exit(2);
 }
@@ -35,6 +35,8 @@ if (cmd === "scan-config") {
   findings = auditToolMetadata(JSON.parse(raw));
 } else if (cmd === "scan-response") {
   findings = auditToolResponse(raw);
+} else if (cmd === "scan-workflow") {
+  findings = auditGithubWorkflow(raw);
 } else {
   usage();
 }
