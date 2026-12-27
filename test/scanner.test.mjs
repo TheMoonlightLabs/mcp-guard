@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { auditMcpConfig, auditToolMetadata, auditToolResponse, computeScore, toSarif } from "../src/scanner.mjs";
+import { auditGithubWorkflow, auditMcpConfig, auditToolMetadata, auditToolResponse, computeScore, toSarif } from "../src/scanner.mjs";
 
 test("auditMcpConfig catches unpinned npx, hardcoded secrets, overpriv paths, cleartext HTTP, and shell wrappers", () => {
   const cfg = {
@@ -90,6 +90,40 @@ test("computeScore & toSarif produce valid grade and SARIF 2.1.0", () => {
   const sarif = toSarif(findings, "mcp.json");
   assert.equal(sarif.version, "2.1.0");
   assert.equal(sarif.runs[0].results.length, 1);
+});
+
+test("auditGithubWorkflow catches unpinned actions, pull_request_target, expression injection, and write-all", () => {
+  const badYaml = `
+name: CI
+on: pull_request_target
+permissions: write-all
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "\${{ github.event.pull_request.title }}"
+`;
+  const findings = auditGithubWorkflow(badYaml);
+  const ids = findings.map((f) => f.ruleId);
+  assert.ok(ids.includes("GHA-SC-001"));
+  assert.ok(ids.includes("GHA-SC-002"));
+  assert.ok(ids.includes("GHA-SC-003"));
+  assert.ok(ids.includes("GHA-SC-004"));
+
+  const goodYaml = `
+name: CI
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11
+      - run: npm test
+`;
+  assert.deepEqual(auditGithubWorkflow(goodYaml), []);
 });
 
 test("CLI exits 1 when --fail-on threshold is met", () => {
